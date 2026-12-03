@@ -1,3 +1,9 @@
+# [1.41.0](https://github.com/MarcoVegaR/mercach/compare/v1.40.3...v1.41.0) (2026-12-03)
+
+### Features
+
+- **agreements:** emitir convenios para varios espacios con gastos comunes ([86e832d](https://github.com/MarcoVegaR/mercach/commit/86e832d0a4f5e30e5f184a39bb2055073e797481))
+
 ## [1.40.3](https://github.com/MarcoVegaR/mercach/compare/v1.40.2...v1.40.3) (2026-11-25)
 
 ### Bug Fixes
