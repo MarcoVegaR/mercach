@@ -34,6 +34,7 @@ class GeneratedAgreementController extends Controller
                         ->orWhereLike('snapshot->concessionaire->name', '%'.$search.'%')
                         ->orWhereLike('snapshot->concessionaire->document', '%'.$search.'%')
                         ->orWhereLike('snapshot->additional_concessionaires', '%'.$search.'%')
+                        ->orWhereLike('snapshot->local_codes', '%'.$search.'%')
                         ->orWhereLike('snapshot->local->code', '%'.$search.'%');
                 });
             })
@@ -43,7 +44,7 @@ class GeneratedAgreementController extends Controller
             ->through(fn (GeneratedAgreement $agreement): array => [
                 'id' => $agreement->id, 'number' => $agreement->number,
                 'name' => $agreement->snapshot['concessionaire']['name'],
-                'local' => $agreement->snapshot['local']['code'],
+                'local' => $agreement->snapshot['local_codes'] ?? $agreement->snapshot['local']['code'],
                 'created_at' => $agreement->created_at->format('d/m/Y H:i'),
                 'issuer' => $agreement->issuer?->name,
             ]);
@@ -59,7 +60,7 @@ class GeneratedAgreementController extends Controller
                     'id' => $person->id, 'full_name' => $person->full_name, 'document_number' => $person->document_number,
                     'missing_fields' => $service->missingProfileFields($person),
                 ]),
-            'locals' => Local::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'area_m2']),
+            'locals' => Local::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'area_m2', 'billing_factor']),
             'trades' => TradeCategory::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'contracts' => Contract::query()->with(['locals' => fn ($query) => $query->where('locals.is_active', true), 'concessionaires:id', 'status:id,name', 'tradeCategory:id,name'])
                 ->whereHas('locals', fn ($query) => $query->where('locals.is_active', true))
@@ -120,10 +121,7 @@ class GeneratedAgreementController extends Controller
 
     public function downloadWord(GeneratedAgreement $agreement, GeneratedAgreementWordExporter $exporter): \Illuminate\Http\Response
     {
-        $snapshot = $agreement->snapshot;
-        $filename = 'convenio_'.Str::slug($snapshot['concessionaire']['name'], '_').'_local_'.Str::slug($snapshot['local']['code'], '_').'_'.$agreement->created_at->format('Y-m-d').'_'.str_replace('/', '_', $agreement->number).'.docx';
-
-        return $this->wordResponse($exporter, $agreement->rendered_html, $filename);
+        return $this->wordResponse($exporter, $agreement->rendered_html, $this->filename($agreement).'.docx');
     }
 
     private function wordResponse(GeneratedAgreementWordExporter $exporter, string $html, string $filename): \Illuminate\Http\Response
@@ -156,11 +154,19 @@ class GeneratedAgreementController extends Controller
 
     public function download(GeneratedAgreement $agreement): StreamedResponse
     {
-        $snapshot = $agreement->snapshot;
-        $filename = 'convenio_'.Str::slug($snapshot['concessionaire']['name'], '_').'_local_'.Str::slug($snapshot['local']['code'], '_').'_'.$agreement->created_at->format('Y-m-d').'_'.str_replace('/', '_', $agreement->number).'.pdf';
-
-        return Storage::disk('local')->response($agreement->pdf_path, $filename, [
+        return Storage::disk('local')->response($agreement->pdf_path, $this->filename($agreement).'.pdf', [
             'Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    private function filename(GeneratedAgreement $agreement): string
+    {
+        $snapshot = $agreement->snapshot;
+        $locals = $snapshot['locals'] ?? [$snapshot['local']];
+        $localLabel = count($locals) === 1
+            ? 'local_'.Str::slug($locals[0]['code'], '_')
+            : count($locals).'_locales';
+
+        return 'convenio_'.Str::slug($snapshot['concessionaire']['name'], '_').'_'.$localLabel.'_'.$agreement->created_at->format('Y-m-d').'_'.str_replace('/', '_', $agreement->number);
     }
 }

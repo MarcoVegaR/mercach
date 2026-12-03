@@ -75,9 +75,9 @@ export default function Show({ agreement }: Props) {
                             <strong>{snapshot.concessionaire.name}</strong>
                         </div>
                         <div>
-                            <span className="text-muted-foreground block">Local y rubro</span>
+                            <span className="text-muted-foreground block">Locales y rubro</span>
                             <strong>
-                                {snapshot.local.code} · {snapshot.trade.name}
+                                {snapshot.locals?.map((local) => local.code).join(', ') ?? snapshot.local?.code} · {snapshot.trade.name}
                             </strong>
                         </div>
                     </div>

@@ -71,7 +71,7 @@ const props = {
     issuanceToken: 'current-token',
     today: '2026-11-17',
     concessionaires: [{ id: 1, full_name: 'María Pérez', document_number: '12345678' }],
-    locals: [{ id: 2, code: 'L-01', area_m2: '12.50' }],
+    locals: [{ id: 2, code: 'L-01', area_m2: '12.50', billing_factor: '20.00' }],
     trades: [{ id: 3, name: 'Frutas' }],
     filters: {},
     agreements: { data: [], current_page: 1, last_page: 1, prev_page_url: null, next_page_url: null, total: 0 },
@@ -97,7 +97,7 @@ const snapshot = {
 const values = {
     concessionaire_id: '1',
     start_date: '2026-12-01',
-    local_id: '2',
+    local_ids: ['2'],
     trade_category_id: '3',
     signature_date: '2026-11-20',
     issuance_token: 'token',
@@ -118,9 +118,13 @@ afterEach(() => {
 });
 
 it('prepares a refreshable preview with catalog selections and dates without issuing', () => {
-    render(<Agreements {...props} />);
+    render(<Agreements {...props} locals={[...props.locals, { id: 5, code: 'L-02', area_m2: '15.00', billing_factor: '2.55' }]} />);
     fireEvent.change(screen.getByLabelText(/^Cesionario principal/), { target: { value: '1' } });
-    fireEvent.change(screen.getByLabelText(/^Local/), { target: { value: '2' } });
+    const localSelect = screen.getByLabelText(/^Locales/) as HTMLSelectElement;
+    for (const option of localSelect.options) {
+        option.selected = ['2', '5'].includes(option.value);
+    }
+    fireEvent.change(localSelect);
     fireEvent.change(screen.getByLabelText(/^Rubro autorizado/), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText(/^Inicio de vigencia/), { target: { value: '2026-12-01' } });
     fireEvent.change(screen.getByLabelText(/^Fecha prevista de firma/), { target: { value: '2026-11-20' } });
@@ -131,7 +135,7 @@ it('prepares a refreshable preview with catalog selections and dates without iss
             concessionaire_id: '1',
             additional_concessionaire_ids: [],
             source_contract_id: '',
-            local_id: '2',
+            local_ids: ['2', '5'],
             trade_category_id: '3',
             signature_date: '2026-11-20',
             start_date: '2026-12-01',
@@ -142,12 +146,34 @@ it('prepares a refreshable preview with catalog selections and dates without iss
     expect(requests.post).not.toHaveBeenCalled();
 });
 
+it('shows the monthly charges for every local and the total during review', () => {
+    render(
+        <Preview
+            pdfUrl="/preview/pdf"
+            wordUrl="/preview/word"
+            values={values}
+            snapshot={{
+                ...snapshot,
+                local: undefined,
+                locals: [
+                    { ...snapshot.local, monthly_common_expenses_usd: '20.00' },
+                    { code: 'L-02', area_m2: '15,00', location: 'Mezanina', monthly_common_expenses_usd: '2.55' },
+                ],
+                monthly_common_expenses_usd: '22.55',
+            }}
+        />,
+    );
+    expect(screen.getByText('L-01').closest('li')).toHaveTextContent('20,00 USD/mes');
+    expect(screen.getByText('L-02').closest('li')).toHaveTextContent('2,55 USD/mes');
+    expect(screen.getByText('22,55 USD')).toBeVisible();
+});
+
 it('copies existing contract data and signers while allowing a deliberate switch to new data', () => {
     render(
         <Agreements
             {...props}
             concessionaires={[...props.concessionaires, { id: 4, full_name: 'Juan Firmante', document_number: '23456789' }]}
-            locals={[...props.locals, { id: 5, code: 'L-02', area_m2: '20.00' }]}
+            locals={[...props.locals, { id: 5, code: 'L-02', area_m2: '20.00', billing_factor: '2.50' }]}
             contracts={[
                 {
                     id: 10,
@@ -167,14 +193,14 @@ it('copies existing contract data and signers while allowing a deliberate switch
     fireEvent.click(screen.getByLabelText(/Usar datos de un contrato existente/));
     expect(screen.getByRole('option', { name: /C-10 · L-01 · Frutas/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Contrato de referencia'), { target: { value: '10' } });
-    expect(screen.getByLabelText(/^Local/)).toHaveValue('2');
+    expect(screen.getByLabelText(/^Local/)).toHaveValue(['2']);
     expect(screen.queryByRole('option', { name: /L-02/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/^Rubro autorizado/)).toHaveValue('3');
     expect(screen.getByLabelText(/^Rubro autorizado/)).toBeDisabled();
     expect(screen.getByLabelText('Firmantes adicionales (opcional)')).toHaveValue(['4']);
     expect(screen.getByText(/Se recuperaron el rubro/)).toHaveTextContent('1 cesionario adicional');
     fireEvent.click(screen.getByLabelText(/Seleccionar datos nuevos/));
-    expect(screen.getByLabelText(/^Local/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Local/)).toHaveValue([]);
     expect(screen.getByRole('option', { name: /L-02/ })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Rubro autorizado/)).toBeEnabled();
     expect(screen.getByLabelText('Firmantes adicionales (opcional)')).toHaveValue([]);

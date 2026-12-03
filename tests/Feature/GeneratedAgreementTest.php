@@ -56,16 +56,18 @@ beforeEach(function (): void {
     $this->local = Local::query()->create([
         'code' => 'CONV-01', 'name' => 'Local de prueba',
         'market_id' => Market::query()->value('id'),
-        'local_type_id' => LocalType::query()->value('id'),
+        'local_type_id' => LocalType::query()->where('code', 'LOCAL')->value('id'),
         'local_status_id' => LocalStatus::query()->value('id'),
         'local_location_id' => LocalLocation::query()->value('id'),
         'area_m2' => 12.50, 'is_active' => true,
     ]);
+    $this->local->forceFill(['billing_factor' => '20.00'])->save();
     $this->data = [
-        'concessionaire_id' => $this->person->id, 'local_id' => $this->local->id,
+        'concessionaire_id' => $this->person->id,
         'trade_category_id' => TradeCategory::query()->where('is_active', true)->value('id'),
         'start_date' => '2026-12-01', 'signature_date' => '2026-11-20',
         'issuance_token' => (string) Str::uuid(),
+        'local_ids' => [$this->local->id],
     ];
 });
 
@@ -165,18 +167,26 @@ it('detects changes in an additional signer after preview', function (): void {
 it('offers existing contract locals rubro and signers without requiring contract view permission', function (): void {
     $contract = agreementSourceContract();
     $additional = additionalAgreementSigner();
+    $second = $this->local->replicate()->forceFill(['code' => 'CONV-02', 'billing_factor' => '2.50']);
+    $second->save();
+    $contract->locals()->attach($second);
     $contract->concessionaires()->attach($additional, ['is_primary' => false]);
     $this->actingAs($this->user)->get(route('agreements.index'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->has('contracts', 1)
             ->where('contracts.0.id', $contract->id)
             ->where('contracts.0.local_ids.0', $this->local->id)
+            ->has('contracts.0.local_ids', 2)
             ->where('contracts.0.trade_category_id', $this->data['trade_category_id'])
             ->has('contracts.0.concessionaire_ids', 2));
     $this->data['source_contract_id'] = $contract->id;
     $this->data['additional_concessionaire_ids'] = [$additional->id];
+    $this->get(route('agreements.preview', $this->data))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('snapshot.monthly_common_expenses_usd', '20.00'));
+    $this->data['local_ids'][] = $second->id;
     $before = $contract->fresh()->getAttributes();
     $this->post(route('agreements.store'), reviewedAgreementData())->assertSessionHasNoErrors()->assertRedirect();
     expect(GeneratedAgreement::query()->sole()->snapshot['source_contract'])->toBe(['id' => $contract->id, 'number' => $contract->number])
+        ->and(GeneratedAgreement::query()->sole()->snapshot['monthly_common_expenses_usd'])->toBe('22.50')
         ->and($contract->fresh()->getAttributes())->toBe($before)
         ->and(Contract::query()->count())->toBe(1);
 });
@@ -190,12 +200,125 @@ it('rejects inconsistent selections from an existing contract', function (string
         $local = $this->local->replicate();
         $local->code = 'OTRO-LOCAL';
         $local->save();
-        $this->data['local_id'] = $local->id;
+        $this->data['local_ids'][] = $local->id;
     } else {
         $this->data['trade_category_id'] = TradeCategory::query()->where('id', '!=', $contract->trade_category_id)->where('is_active', true)->value('id');
     }
     $this->actingAs($this->user)->from(route('agreements.index'))->get(route('agreements.preview', $this->data))->assertSessionHasErrors('source_contract_id');
 })->with(['person', 'local', 'trade']);
+
+it('issues one agreement for mixed space types and preserves their labels and monthly USD total', function (): void {
+    $type = LocalType::query()->where('code', 'BATEA')->sole();
+    $second = $this->local->replicate()->forceFill(['code' => 'CONV-02', 'billing_factor' => '2.55', 'local_type_id' => $type->id]);
+    $second->save();
+    $this->data['local_ids'] = [$second->id, $this->local->id];
+    $data = reviewedAgreementData();
+
+    $this->actingAs($this->user)->get(route('agreements.preview', $this->data))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('snapshot.locals.0.type_name', 'Local')
+            ->where('snapshot.locals.1.type_name', 'Batea')
+            ->where('snapshot.locals.0.monthly_common_expenses_usd', '20.00')
+            ->where('snapshot.locals.1.monthly_common_expenses_usd', '2.55')
+            ->where('snapshot.monthly_common_expenses_usd', '22.55'));
+    $this->post(route('agreements.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
+    $agreement = GeneratedAgreement::query()->sole();
+    expect($agreement->local_id)->toBeNull()
+        ->and($agreement->locals()->orderBy('locals.code')->pluck('locals.code')->all())->toBe(['CONV-01', 'CONV-02'])
+        ->and($agreement->number)->toBe('0001/2026')
+        ->and($agreement->rendered_html)->toContain(
+            '<strong>Local CONV-01</strong>',
+            '<strong>Batea CONV-02</strong>',
+            'El rubro autorizado para todos los espacios',
+            'en los espacios asignados',
+            'del conjunto de los espacios asignados',
+            'citación personal',
+            'en cualquiera de los espacios identificados',
+            '22,55 dólares estadounidenses (USD)',
+            'en los primeros cinco días del mes de enero del año 2027<span class="clause-end">.</span>',
+        )
+        ->and(Contract::query()->count())->toBe(0)
+        ->and(Charge::query()->count())->toBe(0)
+        ->and(AgreementSequence::query()->sole()->next_number)->toBe(2);
+    $second->forceFill(['billing_factor' => '99.00', 'code' => 'LOCAL-RENOMBRADO'])->save();
+    $type->update(['name' => 'Tipo renombrado']);
+    $this->get(route('agreements.index', ['q' => 'CONV-02']))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('agreements.data.0.local', 'CONV-01, CONV-02'));
+    $word = $this->get(route('agreements.download-word', $agreement))->assertOk()
+        ->assertHeader('Content-Disposition', 'attachment; filename="convenio_maria_perez_2_locales_2026-11-12_0001_2026.docx"');
+    expect(agreementWordParts($word->getContent())['word/document.xml'])
+        ->toContain('22,55 dólares estadounidenses (USD)', 'Batea CONV-02')
+        ->not->toContain('LOCAL-RENOMBRADO', 'Tipo renombrado');
+    $this->get(route('agreements.download', $agreement))->assertOk()
+        ->assertHeader('Content-Disposition', 'inline; filename=convenio_maria_perez_2_locales_2026-11-12_0001_2026.pdf')
+        ->assertStreamedContent(Storage::disk('local')->get($agreement->pdf_path));
+});
+
+it('identifies a single space by its type in the first and notification clauses', function (string $typeCode, string $code, string $label): void {
+    $this->local->update([
+        'code' => $code,
+        'local_type_id' => LocalType::query()->where('code', $typeCode)->value('id'),
+    ]);
+    $service = app(GeneratedAgreementService::class);
+    $html = $service->html($service->snapshot($this->data));
+    $firstClause = Str::between($html, '<strong>PRIMERA:</strong>', '<strong>SEGUNDA:</strong>');
+    $notifications = Str::between($html, '<strong>DÉCIMA OCTAVA:</strong>', '<strong>DÉCIMA NOVENA:</strong>');
+
+    expect($firstClause)->toContain('identificado como <strong>'.$label.'</strong>', 'El espacio identificado como <strong>'.$label.'</strong>')
+        ->and($notifications)->toContain('en el espacio identificado como <strong>'.$label.'</strong>')
+        ->and($html)->toContain('en el espacio asignado', 'Por el espacio incluido')
+        ->not->toContain('los espacios asignados', '<strong>Local C-04</strong>', '<strong>Oficina OFICINA TERRAZA</strong>');
+})->with([
+    'batea' => ['BATEA', 'C-04', 'Batea C-04'],
+    'code already includes the type' => ['OFICINA', 'OFICINA TERRAZA', 'OFICINA TERRAZA'],
+]);
+
+it('rejects duplicated locals and missing monthly fees and invalidates previews even when the total is unchanged', function (): void {
+    $second = $this->local->replicate()->forceFill(['code' => 'CONV-02', 'billing_factor' => null]);
+    $second->save();
+    $this->actingAs($this->user)->from(route('agreements.index'))
+        ->get(route('agreements.preview', [...$this->data, 'local_ids' => [$this->local->id, $this->local->id]]))
+        ->assertSessionHasErrors('local_ids.0');
+    $this->data['local_ids'][] = $second->id;
+    $this->get(route('agreements.preview', $this->data))->assertSessionHasErrors([
+        'local_ids' => 'El local CONV-02 no tiene un factor de cobro válido para gastos comunes.',
+    ]);
+    $second->forceFill(['billing_factor' => '2.55'])->save();
+    $data = reviewedAgreementData();
+    $second->forceFill(['billing_factor' => '3.55'])->save();
+    $this->local->forceFill(['billing_factor' => '19.00'])->save();
+    $this->get(route('agreements.preview-pdf', $data))->assertConflict();
+    $this->get(route('agreements.preview-word', $data))->assertConflict();
+    $this->post(route('agreements.store'), $data)->assertSessionHasErrors('preview_hash');
+    expect(GeneratedAgreement::query()->exists())->toBeFalse()
+        ->and(AgreementSequence::query()->exists())->toBeFalse();
+});
+
+it('keeps legacy single-local agreements readable and exports their original content', function (): void {
+    $service = app(GeneratedAgreementService::class);
+    $snapshot = $service->snapshot($this->data);
+    $snapshot['local'] = $snapshot['locals'][0];
+    unset($snapshot['locals'], $snapshot['local_codes'], $snapshot['monthly_common_expenses_usd'], $snapshot['local']['monthly_common_expenses_usd'], $snapshot['local']['type_name']);
+    $html = '<html><body><p>Convenio histórico del Local CONV-01.</p></body></html>';
+    $pdf = $service->pdf($html);
+    Storage::disk('local')->put('generated-agreements/historical.pdf', $pdf);
+    $agreement = GeneratedAgreement::query()->create([
+        'year' => 2026, 'sequence_number' => 1, 'number' => '0001/2026',
+        ...\Illuminate\Support\Arr::except($this->data, 'local_ids'),
+        'local_id' => $this->local->id, 'snapshot' => $snapshot, 'template_version' => '2026-11-25-v11',
+        'rendered_html' => $html, 'pdf_path' => 'generated-agreements/historical.pdf', 'created_by' => $this->user->id,
+    ]);
+
+    $this->actingAs($this->user)->get(route('agreements.index', ['q' => 'CONV-01']))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('agreements.data.0.local', 'CONV-01'));
+    $this->get(route('agreements.show', $agreement))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('agreement.snapshot.local.code', 'CONV-01')->missing('agreement.snapshot.locals'));
+    $this->get(route('agreements.download', $agreement))->assertOk()->assertStreamedContent($pdf);
+    $word = $this->get(route('agreements.download-word', $agreement))->assertOk();
+    expect(agreementWordParts($word->getContent())['word/document.xml'])
+        ->toContain('Convenio histórico del Local CONV-01.')
+        ->not->toContain('enero del año 2027');
+});
 
 it('renders the market logo and lawyer abbreviation and names downloads from frozen data', function (): void {
     $logo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
@@ -390,7 +513,7 @@ it('previews a real pdf without allocating a number or changing contracts', func
             ->where('pdfUrl', route('agreements.preview-pdf', reviewedAgreementData()))
             ->missing('pdf')
             ->where('snapshot.concessionaire.name', 'María Pérez')
-            ->where('snapshot.local.code', 'CONV-01')
+            ->where('snapshot.locals.0.code', 'CONV-01')
             ->where('snapshot.start_date', $this->data['start_date'])
             ->where('snapshot.end_date', '2046-11-20')
             ->has('values.preview_hash'));
@@ -423,7 +546,7 @@ it('issues an immutable numbered document with the complete corrected template',
     expect($agreement->number)->toBe('0001/2026')
         ->and($agreement->snapshot['concessionaire']['name'])->toBe('María Pérez')
         ->and($agreement->snapshot['concessionaire']['marital_status_label'])->toBe('soltera')
-        ->and($agreement->template_version)->toBe('2026-11-25-v11')
+        ->and($agreement->template_version)->toBe('2026-11-30-v13')
         ->and($html)->toContain('LA CESIONARIA', '<strong>12,50 m²</strong>', 'VIGÉSIMA QUINTA:', 'COBRO PB (USD $)', 'G-20009256-4', '20/11/2026', '20/11/2046', 'del año 2026')
         ->and($html)->not->toContain('XXXXX', 'Notaria Pública', 'detentaba anteriormente', 'Convenio #', 'presente contrato')
         ->and(Contract::query()->count())->toBe(0)
@@ -486,7 +609,7 @@ it('expresses surface area only in figures and square meters', function (string 
     $snapshot = $service->snapshot($this->data);
     $html = $service->html($snapshot);
 
-    expect($snapshot['local'])->not->toHaveKey('area_words')
+    expect($snapshot['locals'][0])->not->toHaveKey('area_words')
         ->and($html)->toContain('superficie total aproximada de <strong>'.$formatted.' m²</strong>')
         ->not->toContain('centésima', 'centímetros', 'metros cuadrados con');
 })->with([
@@ -524,7 +647,7 @@ it('bolds all institute party local identification and trade references', functi
     foreach ($xpath->query('//body//text()[not(ancestor::strong)]') as $node) {
         $textWithoutEmails = preg_replace('/[\w.+-]+@[\w.-]+/u', '', $node->nodeValue);
         if (preg_match('/instituto|iammch|cesionari[oa]s?/iu', $textWithoutEmails)
-            || str_contains($node->nodeValue, $snapshot['local']['code'])
+            || str_contains($node->nodeValue, $snapshot['locals'][0]['code'])
             || str_contains($node->nodeValue, $snapshot['trade']['name'])) {
             $unboldedReferences[] = $node->nodeValue;
         }
@@ -687,7 +810,7 @@ it('validates selected catalogs and dates', function (string $field, mixed $valu
     $this->data[$field] = $value;
     $this->actingAs($this->user)->from(route('agreements.index'))->get(route('agreements.preview', $this->data))->assertSessionHasErrors($field);
 })->with([
-    ['concessionaire_id', 999999], ['local_id', 999999], ['trade_category_id', 999999],
+    ['concessionaire_id', 999999], ['local_ids', 999999], ['trade_category_id', 999999],
     ['start_date', 'invalid'], ['signature_date', 'invalid'], ['signature_date', '2026-02-30'], ['issuance_token', 'invalid'],
 ]);
 
@@ -730,7 +853,7 @@ it('preserves the cesionario denomination and repeats the president identificati
 
 it('rejects inactive deleted or incompatible selections', function (string $case): void {
     $field = match ($case) {
-        'local', 'deleted_local' => 'local_id', 'trade' => 'trade_category_id', default => 'concessionaire_id',
+        'local', 'deleted_local' => 'local_ids.0', 'trade' => 'trade_category_id', default => 'concessionaire_id',
     };
     match ($case) {
         'local' => $this->local->update(['is_active' => false]),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
  * @property array<string, mixed> $snapshot
@@ -12,6 +13,12 @@ use Illuminate\Database\Eloquent\Model;
 class GeneratedAgreement extends Model
 {
     protected $guarded = ['id'];
+
+    /** @return BelongsToMany<Local, $this> */
+    public function locals(): BelongsToMany
+    {
+        return $this->belongsToMany(Local::class);
+    }
 
     protected function casts(): array
     {

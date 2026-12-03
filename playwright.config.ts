@@ -38,12 +38,12 @@ const envVars: Record<string, string> = {
 // Build server command based on environment
 // CI: Database is prepared by workflow, just start server
 // Local: Prepare database and start server
-// Use 'php artisan serve' for better session handling
+// Keep the test database environment when Artisan starts the PHP server.
 const serverCommand = isCI
-    ? 'php artisan config:clear && php artisan serve --host=127.0.0.1 --port=8000'
+    ? 'php artisan config:clear && php artisan serve --no-reload --host=127.0.0.1 --port=8000'
     : 'php artisan config:clear && php artisan cache:clear && ' +
       'php artisan migrate:fresh --seed --force && ' +
-      'php artisan serve --host=127.0.0.1 --port=8000';
+      'php artisan serve --no-reload --host=127.0.0.1 --port=8000';
 
 const webServers = [
     {

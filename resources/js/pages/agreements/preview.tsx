@@ -16,7 +16,7 @@ interface Props {
         concessionaire_id: string;
         additional_concessionaire_ids?: string[];
         source_contract_id?: string;
-        local_id: string;
+        local_ids: string[];
         trade_category_id: string;
         signature_date: string;
         start_date: string;

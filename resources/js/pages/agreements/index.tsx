@@ -17,7 +17,7 @@ interface Props {
     today: string;
     concessionaires: { id: number; full_name: string; document_number: string; missing_fields?: string[] }[];
     auth?: { can?: Record<string, boolean> };
-    locals: { id: number; code: string; area_m2: string }[];
+    locals: { id: number; code: string; area_m2: string; billing_factor: string | null }[];
     trades: { id: number; name: string }[];
     contracts?: {
         id: number;
@@ -42,11 +42,11 @@ interface Props {
 }
 
 export default function Agreements({ issuanceToken, today, concessionaires, locals, trades, contracts = [], filters, agreements, auth }: Props) {
-    const form = useForm('agreement-generator', {
+    const form = useForm('agreement-generator-locals', {
         concessionaire_id: '',
         additional_concessionaire_ids: [] as string[],
         source_contract_id: '',
-        local_id: '',
+        local_ids: [] as string[],
         trade_category_id: '',
         signature_date: today,
         start_date: '',
@@ -75,7 +75,7 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
         },
         ...(['name', 'local', 'created_at', 'issuer'] as const).map((key, index) => ({
             accessorKey: key,
-            header: ['Cesionario', 'Local', 'Emisión', 'Emitido por'][index],
+            header: ['Cesionario', 'Locales', 'Emisión', 'Emitido por'][index],
             enableSorting: false,
         })),
         {
@@ -109,7 +109,7 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
             ...form.data,
             concessionaire_id: value,
             source_contract_id: '',
-            local_id: '',
+            local_ids: [],
             trade_category_id: '',
             additional_concessionaire_ids: [],
         });
@@ -121,7 +121,7 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
         form.setData({
             ...form.data,
             source_contract_id: contract ? value : '',
-            local_id: contract?.local_ids.length === 1 ? String(contract.local_ids[0]) : '',
+            local_ids: contract?.local_ids.length === 1 ? contract.local_ids.map(String) : [],
             trade_category_id: contract ? String(contract.trade_category_id) : '',
             additional_concessionaire_ids: contract
                 ? contract.concessionaire_ids.filter((id) => String(id) !== form.data.concessionaire_id).map(String)
@@ -274,18 +274,34 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
                                 <fieldset className="flex flex-col gap-5 border-t pt-6">
                                     <legend className="font-semibold">Datos del convenio</legend>
                                     <div className="grid gap-5 md:grid-cols-2">
-                                        <Field id="local_id" label="Local" required error={form.errors.local_id}>
+                                        <Field id="local_ids" label="Locales" required error={form.errors.local_ids}>
                                             <Combobox
-                                                id="local_id"
-                                                ariaLabel="Local"
-                                                value={form.data.local_id}
-                                                onChange={(value) => form.setData('local_id', String(value))}
+                                                id="local_ids"
+                                                ariaLabel="Locales"
+                                                multiple
+                                                value={form.data.local_ids}
+                                                onChange={(value) => form.setData('local_ids', Array.isArray(value) ? value : [value])}
                                                 options={availableLocals.map((local) => ({
                                                     value: String(local.id),
-                                                    label: `${local.code} · ${local.area_m2} m²`,
+                                                    label: `${local.code} · ${local.area_m2} m²${local.billing_factor === null ? ' · Sin factor de cobro' : ''}`,
                                                 }))}
-                                                placeholder="Buscar local"
+                                                placeholder="Buscar y seleccionar locales"
                                             />
+                                            {source && availableLocals.length > 1 && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() =>
+                                                        form.setData(
+                                                            'local_ids',
+                                                            availableLocals.map(({ id }) => String(id)),
+                                                        )
+                                                    }
+                                                >
+                                                    Seleccionar todos los locales del contrato
+                                                </Button>
+                                            )}
                                         </Field>
                                         <Field id="trade_category_id" label="Rubro autorizado" required error={form.errors.trade_category_id}>
                                             <Combobox

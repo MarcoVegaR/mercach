@@ -13,6 +13,7 @@ use App\Models\GeneratedAgreement;
 use App\Models\Local;
 use App\Models\TradeCategory;
 use App\Support\PdfAssetLoader;
+use Brick\Money\Money;
 use Dompdf\Canvas;
 use Dompdf\FontMetrics;
 use Dompdf\Frame;
@@ -25,7 +26,7 @@ use Illuminate\Validation\ValidationException;
 
 class GeneratedAgreementService
 {
-    public const TEMPLATE_VERSION = '2026-11-25-v11';
+    public const TEMPLATE_VERSION = '2026-11-30-v13';
 
     public function __construct(private PdfAssetLoader $assets) {}
 
@@ -49,21 +50,43 @@ class GeneratedAgreementService
             }
             $signers[] = $this->personSnapshot($person, $field);
         }
-        $local = Local::query()->with(['localLocation', 'market'])->findOrFail($data['local_id']);
+        $localIds = array_map('intval', $data['local_ids']);
+        $locals = Local::query()
+            ->with(['localLocation', 'market', 'localType' => fn ($query) => $query->withTrashed()])
+            ->whereIn('id', $localIds)->orderBy('code')->orderBy('id')->get();
+        if ($locals->isEmpty() || $locals->count() !== count($localIds)) {
+            throw ValidationException::withMessages(['local_ids' => 'Selecciona locales disponibles y sin repetir.']);
+        }
         $trade = TradeCategory::query()->findOrFail($data['trade_category_id']);
         $source = null;
         if (! empty($data['source_contract_id'])) {
             $contract = Contract::query()->whereHas('concessionaires', fn ($query) => $query->where('concessionaires.id', $data['concessionaire_id']))
-                ->whereHas('locals', fn ($query) => $query->where('locals.id', $local->id))
+                ->whereHas('locals', fn ($query) => $query->whereIn('locals.id', $localIds), '=', count($localIds))
                 ->where('trade_category_id', $trade->id)->find($data['source_contract_id']);
             if (! $contract) {
-                throw ValidationException::withMessages(['source_contract_id' => 'El cesionario, local o rubro no coincide con el contrato seleccionado. Revisa la selección o utiliza datos nuevos.']);
+                throw ValidationException::withMessages(['source_contract_id' => 'El cesionario, los locales o el rubro no coinciden con el contrato seleccionado. Revisa la selección o utiliza datos nuevos.']);
             }
             $source = ['id' => $contract->id, 'number' => $contract->number];
         }
 
-        if (! $local->is_active || (float) $local->area_m2 <= 0 || ! $local->localLocation || ! $local->market) {
-            throw ValidationException::withMessages(['local_id' => 'Actualiza la superficie, ubicación y mercado del local antes de generar.']);
+        $localSnapshots = [];
+        $total = Money::zero('USD');
+        foreach ($locals as $local) {
+            if (! $local->is_active || (float) $local->area_m2 <= 0 || ! $local->localLocation || ! $local->market) {
+                throw ValidationException::withMessages(['local_ids' => 'Actualiza la superficie, ubicación y mercado del local '.$local->code.' antes de generar.']);
+            }
+            if ($local->billing_factor === null || (float) $local->billing_factor < 0) {
+                throw ValidationException::withMessages(['local_ids' => 'El local '.$local->code.' no tiene un factor de cobro válido para gastos comunes.']);
+            }
+            $total = $total->plus(Money::of($local->billing_factor, 'USD'));
+            $localSnapshots[] = [
+                'id' => $local->id, 'code' => $local->code, 'name' => $local->name,
+                'type_name' => $local->localType->name ?? 'Espacio',
+                'area_m2' => number_format((float) $local->area_m2, 2, ',', '.'),
+                'location' => $local->localLocation->name,
+                'market' => $local->market->name, 'market_address' => $local->market->address,
+                'monthly_common_expenses_usd' => $local->billing_factor,
+            ];
         }
         if (! $trade->is_active) {
             throw ValidationException::withMessages(['trade_category_id' => 'Selecciona un rubro activo.']);
@@ -76,12 +99,9 @@ class GeneratedAgreementService
             'concessionaire' => $signers[0],
             'additional_concessionaires' => array_slice($signers, 1),
             'source_contract' => $source,
-            'local' => [
-                'id' => $local->id, 'code' => $local->code, 'name' => $local->name,
-                'area_m2' => number_format((float) $local->area_m2, 2, ',', '.'),
-                'location' => $local->localLocation->name,
-                'market' => $local->market->name, 'market_address' => $local->market->address,
-            ],
+            'locals' => $localSnapshots,
+            'local_codes' => implode(', ', array_column($localSnapshots, 'code')),
+            'monthly_common_expenses_usd' => (string) $total->getAmount(),
             'trade' => ['id' => $trade->id, 'name' => $trade->name],
             'start_date' => $data['start_date'], 'signature_date' => $signature->toDateString(),
             'end_date' => $signature->copy()->addYearsNoOverflow(20)->toDateString(),
@@ -205,12 +225,13 @@ class GeneratedAgreementService
                 $agreement = GeneratedAgreement::query()->create([
                     'year' => $year, 'sequence_number' => $sequence->next_number,
                     'number' => $number, 'issuance_token' => $data['issuance_token'],
-                    'concessionaire_id' => $data['concessionaire_id'], 'local_id' => $data['local_id'],
+                    'concessionaire_id' => $data['concessionaire_id'],
                     'trade_category_id' => $data['trade_category_id'],
                     'start_date' => $snapshot['start_date'], 'signature_date' => $snapshot['signature_date'],
                     'snapshot' => $snapshot, 'template_version' => self::TEMPLATE_VERSION,
                     'rendered_html' => $html, 'pdf_path' => $path, 'created_by' => $userId,
                 ]);
+                $agreement->locals()->attach(array_column($snapshot['locals'], 'id'));
                 $sequence->increment('next_number');
 
                 return $agreement;

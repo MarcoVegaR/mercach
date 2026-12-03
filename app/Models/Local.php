@@ -46,6 +46,7 @@ class Local extends Model implements AuditableContract
             'local_status_id' => 'integer',
             'local_location_id' => 'integer',
             'area_m2' => 'decimal:2',
+            'billing_factor' => 'decimal:2',
             'is_active' => 'boolean',
         ];
     }
