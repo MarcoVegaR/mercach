@@ -34,6 +34,7 @@ class GenerateAgreementRequest extends FormRequest
             'trade_category_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('trade_categories', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'start_date' => ['required', 'date_format:Y-m-d'],
             'signature_date' => ['required', 'date_format:Y-m-d'],
+            'term_years' => ['sometimes', 'required', \Illuminate\Validation\Rule::in([20, 3])],
             'issuance_token' => ['required', 'uuid'],
             'preview_hash' => [\Illuminate\Validation\Rule::requiredIf($this->routeIs('agreements.store', 'agreements.preview-pdf', 'agreements.preview-word')), 'nullable', 'string', 'size:64'],
         ];
@@ -57,6 +58,8 @@ class GenerateAgreementRequest extends FormRequest
             'trade_category_id.exists' => 'Selecciona un rubro activo.',
             'start_date.required' => 'Selecciona la fecha de inicio de vigencia.',
             'signature_date.required' => 'Selecciona la fecha prevista de firma.',
+            'term_years.required' => 'Selecciona el plazo del convenio.',
+            'term_years.in' => 'Selecciona uno de los plazos disponibles.',
             '*.date_format' => 'Selecciona una fecha válida.',
             'issuance_token.required' => 'Recarga el generador e intenta nuevamente.',
             'issuance_token.uuid' => 'Recarga el generador e intenta nuevamente.',

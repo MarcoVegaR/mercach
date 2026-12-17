@@ -143,7 +143,14 @@ return [
     'ulid' => 'El campo :attribute debe ser un ULID válido.',
     'uuid' => 'El campo :attribute debe ser un UUID válido.',
 
+    'custom' => [
+        'billing_factor' => [
+            'decimal' => 'El factor de cobro admite hasta dos decimales.',
+        ],
+    ],
+
     'attributes' => [
+        'billing_factor' => 'factor de cobro',
         'email' => 'correo electrónico',
         'password' => 'contraseña',
         'current_password' => 'contraseña actual',

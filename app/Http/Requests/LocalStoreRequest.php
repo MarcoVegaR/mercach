@@ -44,6 +44,7 @@ class LocalStoreRequest extends BaseStoreRequest
             // local_status_id is set automatically in the service (default DISP), do not accept input
             'local_location_id' => ['bail', 'required', 'integer', 'exists:local_locations,id'],
             'area_m2' => ['bail', 'required', 'numeric', 'min:0'],
+            'billing_factor' => ['bail', 'nullable', 'numeric', 'decimal:0,2', 'between:0,999999.99'],
             'is_active' => ['bail', 'required', 'boolean'],
         ];
     }

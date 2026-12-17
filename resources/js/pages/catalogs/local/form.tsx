@@ -23,6 +23,7 @@ interface ModelShape {
     // local_status_id is managed server-side; not editable in form
     local_location_id?: string | null;
     area_m2?: number | null;
+    billing_factor?: string | null;
     is_active?: boolean | null;
     updated_at?: string | null;
 }
@@ -56,6 +57,7 @@ export default function FormPage(props: PageProps) {
         // local_status_id not part of form payload; LocalService sets default on create
         local_location_id: initial.local_location_id ? String(initial.local_location_id) : '',
         area_m2: initial.area_m2 ?? null,
+        billing_factor: initial.billing_factor ?? null,
         is_active: Boolean(initial.is_active ?? true),
         _version: mode === 'edit' ? (initial.updated_at ?? null) : null,
     });
@@ -68,6 +70,7 @@ export default function FormPage(props: PageProps) {
         local_type_id: initial.local_type_id ? String(initial.local_type_id) : '',
         local_location_id: initial.local_location_id ? String(initial.local_location_id) : '',
         area_m2: initial.area_m2 ?? null,
+        billing_factor: initial.billing_factor ?? null,
         is_active: Boolean(initial.is_active ?? true),
     };
     const { hasUnsavedChanges, clearUnsavedChanges } = useUnsavedChanges(form.data, initialData, true, {
@@ -243,6 +246,24 @@ export default function FormPage(props: PageProps) {
                                             leadingIcon={Ruler}
                                             leadingIconClassName="text-purple-600"
                                             placeholder="Ej: 24.5"
+                                        />
+                                    </Field>
+
+                                    <Field
+                                        id="billing_factor"
+                                        label="Factor de cobro (USD/mes)"
+                                        hint="Monto mensual de gastos comunes del local. Déjalo vacío si aún no está definido."
+                                        error={form.errors.billing_factor}
+                                    >
+                                        <Input
+                                            name="billing_factor"
+                                            type="number"
+                                            min="0"
+                                            max="999999.99"
+                                            step="0.01"
+                                            value={form.data.billing_factor ?? ''}
+                                            onChange={(e) => form.setData('billing_factor', e.target.value || null)}
+                                            placeholder="Ej: 18.00"
                                         />
                                     </Field>
                                 </div>

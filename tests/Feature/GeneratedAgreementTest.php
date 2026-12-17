@@ -515,6 +515,7 @@ it('previews a real pdf without allocating a number or changing contracts', func
             ->where('snapshot.concessionaire.name', 'María Pérez')
             ->where('snapshot.locals.0.code', 'CONV-01')
             ->where('snapshot.start_date', $this->data['start_date'])
+            ->where('snapshot.term_years', 20)
             ->where('snapshot.end_date', '2046-11-20')
             ->has('values.preview_hash'));
     $response = $this->get(route('agreements.preview-pdf', reviewedAgreementData()));
@@ -546,8 +547,9 @@ it('issues an immutable numbered document with the complete corrected template',
     expect($agreement->number)->toBe('0001/2026')
         ->and($agreement->snapshot['concessionaire']['name'])->toBe('María Pérez')
         ->and($agreement->snapshot['concessionaire']['marital_status_label'])->toBe('soltera')
-        ->and($agreement->template_version)->toBe('2026-11-30-v13')
+        ->and($agreement->template_version)->toBe('2026-11-30-v14')
         ->and($html)->toContain('LA CESIONARIA', '<strong>12,50 m²</strong>', 'VIGÉSIMA QUINTA:', 'COBRO PB (USD $)', 'G-20009256-4', '20/11/2026', '20/11/2046', 'del año 2026')
+        ->and($html)->toContain('veinte (20) años continuos', 'prorrogable por un lapso de veinte (20) años más')
         ->and($html)->not->toContain('XXXXX', 'Notaria Pública', 'detentaba anteriormente', 'Convenio #', 'presente contrato')
         ->and(Contract::query()->count())->toBe(0)
         ->and(Charge::query()->count())->toBe(0)
@@ -811,8 +813,35 @@ it('validates selected catalogs and dates', function (string $field, mixed $valu
     $this->actingAs($this->user)->from(route('agreements.index'))->get(route('agreements.preview', $this->data))->assertSessionHasErrors($field);
 })->with([
     ['concessionaire_id', 999999], ['local_ids', 999999], ['trade_category_id', 999999],
-    ['start_date', 'invalid'], ['signature_date', 'invalid'], ['signature_date', '2026-02-30'], ['issuance_token', 'invalid'],
+    ['start_date', 'invalid'], ['signature_date', 'invalid'], ['signature_date', '2026-02-30'], ['issuance_token', 'invalid'], ['term_years', 5],
 ]);
+
+it('previews and issues a three-year agreement without a renewal clause', function (): void {
+    $this->data['term_years'] = '3';
+    $this->data['signature_date'] = '2028-02-29';
+
+    $preview = $this->actingAs($this->user)->get(route('agreements.preview', $this->data))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('snapshot.term_years', 3)
+            ->where('snapshot.end_date', '2031-02-28')
+            ->where('values.term_years', '3'));
+
+    $pdf = $this->get($preview->inertiaProps('pdfUrl'))->assertOk();
+    expect($pdf->getContent())->toStartWith('%PDF');
+
+    $word = $this->get($preview->inertiaProps('wordUrl'))->assertOk();
+    $xml = agreementWordParts($word->getContent())['word/document.xml'];
+    expect($xml)->toContain('tres (3) años continuos', 'sin prórroga', '28/02/2031')->not->toContain('prorrogable');
+
+    $data = $preview->inertiaProps('values');
+    $this->get(route('agreements.preview-pdf', [...$data, 'term_years' => 20]))->assertConflict();
+    $this->post(route('agreements.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
+
+    $agreement = GeneratedAgreement::query()->sole();
+    expect($agreement->snapshot)->toMatchArray(['term_years' => 3, 'end_date' => '2031-02-28'])
+        ->and($agreement->rendered_html)->toContain('tres (3) años continuos', 'sin prórroga', '28/02/2031')
+        ->not->toContain('prorrogable');
+});
 
 it('preserves the independent start date and derives expiry only from signature', function (string $signature, string $end): void {
     $this->data['signature_date'] = $signature;

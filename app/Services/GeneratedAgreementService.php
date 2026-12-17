@@ -26,7 +26,7 @@ use Illuminate\Validation\ValidationException;
 
 class GeneratedAgreementService
 {
-    public const TEMPLATE_VERSION = '2026-11-30-v13';
+    public const TEMPLATE_VERSION = '2026-11-30-v14';
 
     public function __construct(private PdfAssetLoader $assets) {}
 
@@ -94,6 +94,7 @@ class GeneratedAgreementService
 
         $words = new \NumberFormatter('es', \NumberFormatter::SPELLOUT);
         $signature = Carbon::parse($data['signature_date'])->locale('es');
+        $termYears = (int) ($data['term_years'] ?? 20);
 
         return [
             'concessionaire' => $signers[0],
@@ -104,7 +105,8 @@ class GeneratedAgreementService
             'monthly_common_expenses_usd' => (string) $total->getAmount(),
             'trade' => ['id' => $trade->id, 'name' => $trade->name],
             'start_date' => $data['start_date'], 'signature_date' => $signature->toDateString(),
-            'end_date' => $signature->copy()->addYearsNoOverflow(20)->toDateString(),
+            'term_years' => $termYears,
+            'end_date' => $signature->copy()->addYearsNoOverflow($termYears)->toDateString(),
             'signature_date_words' => 'el día '.$words->format($signature->day).' del mes de '.$signature->translatedFormat('F').' del año '.$signature->year,
             'template_version' => self::TEMPLATE_VERSION,
             'issuer_year' => (int) now()->year,

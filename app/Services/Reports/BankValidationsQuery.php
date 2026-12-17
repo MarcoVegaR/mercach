@@ -143,14 +143,6 @@ class BankValidationsQuery
     {
         $reqId = $this->extractReqId($payment->getAttribute('gateway_response'));
 
-        $companyAccount = null;
-        if ($payment->companyBankAccount) {
-            $bank = $payment->companyBankAccount->bank;
-            $bankName = $bank ? (string) $bank->name : '';
-            $accountNumber = (string) ($payment->companyBankAccount->account_number ?? '');
-            $companyAccount = trim(($bankName !== '' ? $bankName.' ' : '').$accountNumber);
-        }
-
         $method = strtoupper((string) ($payment->method ?? ''));
         $origin = $method === 'PMOV'
             ? (string) $payment->payer_phone_e164
@@ -161,7 +153,7 @@ class BankValidationsQuery
             'paid_on' => (string) $payment->paid_on,
             'reference' => (string) $payment->reference,
             'origin_account' => $origin,
-            'destination_account' => $companyAccount,
+            'destination_account' => $this->formatCompanyAccount($payment->companyBankAccount),
             'amount_bs' => (float) $payment->amount_bs_minor / 100.0,
             'payer_document' => (string) $payment->payer_document_number,
             'gateway_resp_code' => (string) ($payment->gateway_resp_code ?? ''),
@@ -209,7 +201,18 @@ class BankValidationsQuery
             }
         }
 
-        return $rowsByKey;
+        $accountIds = array_filter(
+            array_column($rowsByKey, '_company_bank_account_id'),
+            static fn (int $accountId): bool => $accountId > 0,
+        );
+        $accounts = CompanyBankAccount::query()->with('bank')->findMany(array_unique($accountIds))->keyBy('id');
+
+        return array_map(function (array $row) use ($accounts): array {
+            $row['destination_account'] = $this->formatCompanyAccount($accounts->get($row['_company_bank_account_id']));
+            unset($row['_company_bank_account_id']);
+
+            return $row;
+        }, $rowsByKey);
     }
 
     /**
@@ -261,9 +264,6 @@ class BankValidationsQuery
             return null;
         }
 
-        // Get company account
-        $companyAccount = $this->resolveCompanyAccount((int) ($input['company_bank_account_id'] ?? 0));
-
         $method = strtoupper((string) ($input['method'] ?? ''));
         $origin = $method === 'PMOV'
             ? (string) ($input['payer_phone_e164'] ?? '')
@@ -282,7 +282,6 @@ class BankValidationsQuery
             'paid_on' => $paidOn !== '' ? $paidOn : (string) $audit->created_at,
             'reference' => $reference,
             'origin_account' => $origin,
-            'destination_account' => $companyAccount,
             'amount_bs' => (float) $amountMinor / 100.0,
             'payer_document' => $payerDocument,
             'gateway_resp_code' => $code,
@@ -290,28 +289,22 @@ class BankValidationsQuery
             'req_id' => $auditReqId !== null ? (string) $auditReqId : null,
             'status' => 'NOT_SAVED',
             'method' => $method,
+            '_company_bank_account_id' => (int) ($input['company_bank_account_id'] ?? 0),
             '_key' => implode('|', [$paidOn, $reference, $payerDocument, $payerAccount, $method, (string) $amountMinor]),
         ];
     }
 
     /**
-     * Resolve company bank account display string.
+     * Format the destination account for the report.
      */
-    private function resolveCompanyAccount(int $companyId): ?string
+    private function formatCompanyAccount(?CompanyBankAccount $account): ?string
     {
-        if ($companyId <= 0) {
+        if ($account === null) {
             return null;
         }
 
-        /** @var CompanyBankAccount|null $acc */
-        $acc = CompanyBankAccount::query()->with('bank')->find($companyId);
-        if (! $acc) {
-            return null;
-        }
-
-        $bank = $acc->bank;
-        $bankName = $bank ? (string) $bank->name : '';
-        $accountNumber = (string) ($acc->account_number ?? '');
+        $bankName = (string) ($account->bank->name ?? '');
+        $accountNumber = (string) ($account->account_number ?? '');
 
         return trim(($bankName !== '' ? $bankName.' ' : '').$accountNumber);
     }

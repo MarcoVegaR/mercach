@@ -11,6 +11,7 @@ import AppLayout from '@/layouts/app-layout';
 import { Head, Link, router, useForm, useRemember } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useState, type FormEvent } from 'react';
+import { agreementTermLabels } from './summary';
 
 interface Props {
     issuanceToken: string;
@@ -50,6 +51,7 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
         trade_category_id: '',
         signature_date: today,
         start_date: '',
+        term_years: '20',
         issuance_token: issuanceToken,
     });
     const [tab, setTab] = useRemember(filters.tab === 'history' || filters.q || filters.from || filters.to ? 'history' : 'new', 'agreement-tab');
@@ -136,7 +138,7 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
             return;
         }
         form.transform((data) => {
-            const payload = { ...data, issuance_token: issuanceToken };
+            const payload = { ...data, term_years: data.term_years ?? '20', issuance_token: issuanceToken };
             delete (payload as Record<string, unknown>).end_date;
             return payload;
         });
@@ -332,10 +334,22 @@ export default function Agreements({ issuanceToken, today, concessionaires, loca
                                                 onChange={(event) => form.setData('start_date', event.target.value)}
                                             />
                                         </Field>
+                                        <Field id="term_years" label="Plazo del convenio" required error={form.errors.term_years}>
+                                            <select
+                                                className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+                                                value={form.data.term_years ?? '20'}
+                                                onChange={(event) => form.setData('term_years', event.target.value)}
+                                                required
+                                            >
+                                                <option value="20">{agreementTermLabels[20]}</option>
+                                                <option value="3">{agreementTermLabels[3]}</option>
+                                            </select>
+                                        </Field>
                                     </div>
                                     <p className="text-muted-foreground text-sm">
-                                        La fecha de inicio se establece por separado. El vencimiento se calcula veinte años después de la fecha de
-                                        firma y se muestra en la vista previa.
+                                        La fecha de inicio se establece por separado. El vencimiento se calcula{' '}
+                                        {form.data.term_years === '3' ? 'tres' : 'veinte'} años después de la fecha de firma y se muestra en la vista
+                                        previa.
                                     </p>
                                 </fieldset>
                                 <fieldset className="flex flex-col gap-4 border-t pt-6">

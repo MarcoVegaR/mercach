@@ -138,6 +138,7 @@ class LocalService extends BaseService implements LocalServiceInterface
         $model->loadMissing(['market:id,name', 'localType:id,name', 'localStatus:id,name', 'localLocation:id,name', 'contracts:id,number,contract_status_id,start_date,end_date', 'contracts.status:id,code,name']);
 
         $item = $this->toRow($model);
+        $item['billing_factor'] = $model->billing_factor;
 
         // Contracts history for this local
         $item['contracts_history'] = $model->contracts

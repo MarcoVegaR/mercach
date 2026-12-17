@@ -1,5 +1,10 @@
 import { formatDateShort } from '@/lib/date-utils';
 
+export const agreementTermLabels = {
+    20: '20 años + 20 de prórroga',
+    3: '3 años sin prórroga',
+};
+
 export interface AgreementPerson {
     id?: number;
     name: string;
@@ -27,6 +32,7 @@ export interface AgreementSnapshot {
     monthly_common_expenses_usd?: string;
     trade: { name: string };
     start_date: string;
+    term_years?: keyof typeof agreementTermLabels;
     end_date?: string;
     signature_date: string;
 }
@@ -37,6 +43,7 @@ export function AgreementSummary({ snapshot }: { snapshot: AgreementSnapshot }) 
     const details = [
         ['Cesionario principal', `${snapshot.concessionaire.name} · ${snapshot.concessionaire.document}`],
         ['Rubro autorizado', snapshot.trade.name],
+        ...(snapshot.term_years ? [['Plazo del convenio', agreementTermLabels[snapshot.term_years]]] : []),
         ['Inicio de vigencia', formatDateShort(snapshot.start_date)],
         ['Firma prevista', formatDateShort(snapshot.signature_date)],
         ...(snapshot.end_date ? [['Fin de vigencia', formatDateShort(snapshot.end_date)]] : []),

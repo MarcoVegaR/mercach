@@ -128,6 +128,8 @@ it('prepares a refreshable preview with catalog selections and dates without iss
     fireEvent.change(screen.getByLabelText(/^Rubro autorizado/), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText(/^Inicio de vigencia/), { target: { value: '2026-12-01' } });
     fireEvent.change(screen.getByLabelText(/^Fecha prevista de firma/), { target: { value: '2026-11-20' } });
+    fireEvent.change(screen.getByLabelText(/^Plazo del convenio/), { target: { value: '3' } });
+    expect(screen.getByText(/El vencimiento se calcula tres años después/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Revisar documento' }));
     expect(requests.get).toHaveBeenCalledWith(
         '/routes/agreements.preview',
@@ -139,6 +141,7 @@ it('prepares a refreshable preview with catalog selections and dates without iss
             trade_category_id: '3',
             signature_date: '2026-11-20',
             start_date: '2026-12-01',
+            term_years: '3',
             issuance_token: 'current-token',
         },
         { preserveState: true },
@@ -225,13 +228,17 @@ it('explains an empty history and filters by text and issuance dates', () => {
 
 it('uses the project confirmation dialog and waits for issuance to finish', async () => {
     const pdfUrl = '/agreements/preview/pdf?preview_hash=signed-preview';
-    render(<Preview pdfUrl={pdfUrl} wordUrl="/preview/word" values={values} snapshot={snapshot} />);
+    const reviewedValues = { ...values, term_years: '3' };
+    render(
+        <Preview pdfUrl={pdfUrl} wordUrl="/preview/word" values={reviewedValues} snapshot={{ ...snapshot, term_years: 3, end_date: '2029-11-20' }} />,
+    );
     expect(screen.getByRole('link', { name: 'Descargar Word' })).toHaveAttribute('href', '/preview/word');
     expect(screen.getByRole('link', { name: 'Descargar Word' })).toHaveAttribute('download');
     expect(screen.getByTitle('Vista previa del convenio')).toHaveAttribute('src', pdfUrl);
     expect(screen.getByRole('link', { name: 'Abrir PDF en otra pestaña' })).toHaveAttribute('target', '_blank');
     expect(screen.getByText('María Pérez · V-12.345.678')).toBeInTheDocument();
-    expect(screen.getByText('20/11/2046')).toBeInTheDocument();
+    expect(screen.getByText('3 años sin prórroga')).toBeInTheDocument();
+    expect(screen.getByText('20/11/2029')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Emitir convenio' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('siguiente correlativo disponible');
@@ -240,7 +247,7 @@ it('uses the project confirmation dialog and waits for issuance to finish', asyn
     fireEvent.click(within(dialog).getByRole('button', { name: 'Emitir convenio' }));
     expect(requests.post).toHaveBeenCalledWith(
         '/routes/agreements.store',
-        values,
+        reviewedValues,
         expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
     );
     expect(within(dialog).getByRole('button', { name: 'Emitir convenio' })).toBeDisabled();
@@ -290,6 +297,7 @@ it('defaults signature to today while allowing independent editable start and si
     render(<Agreements {...props} />);
     expect(screen.getByLabelText(/^Fecha prevista de firma/)).toHaveValue('2026-11-17');
     expect(screen.getByLabelText(/^Inicio de vigencia/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Plazo del convenio/)).toHaveValue('20');
     fireEvent.change(screen.getByLabelText(/^Cesionario principal/), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText(/^Fecha prevista de firma/), { target: { value: '2028-01-01' } });
     fireEvent.change(screen.getByLabelText(/^Inicio de vigencia/), { target: { value: '2028-02-01' } });

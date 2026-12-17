@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
+use App\Models\Local;
 use Illuminate\Validation\Rule;
 
 class LocalUpdateRequest extends BaseUpdateRequest
@@ -16,7 +17,9 @@ class LocalUpdateRequest extends BaseUpdateRequest
     public function rules(): array
     {
         $current = $this->route('local');
-        $currentId = is_object($current) ? ($current->id ?? null) : $current;
+        $currentId = $current instanceof Local ? $current->getKey() : $current;
+        $currentCode = $current instanceof Local ? $current->code : Local::query()->whereKey($currentId)->value('code');
+        $codeIsUnchanged = $currentCode !== null && $this->input('code') === strtoupper(trim($currentCode));
 
         return [
             // Generated from --fields
@@ -27,6 +30,7 @@ class LocalUpdateRequest extends BaseUpdateRequest
             // 'sort_order' => ['nullable','integer'],
             '_version' => ['nullable', 'string'],
             'code' => [
+                Rule::excludeIf($codeIsUnchanged),
                 'bail', 'required', 'string', 'size:4', 'regex:/^[A-Z]-[0-9]{2}$/',
                 Rule::unique('locals', 'code')
                     ->ignore($currentId)
@@ -39,6 +43,7 @@ class LocalUpdateRequest extends BaseUpdateRequest
             // local_status_id is managed server-side and not editable
             'local_location_id' => ['bail', 'required', 'integer', 'exists:local_locations,id'],
             'area_m2' => ['bail', 'required', 'numeric', 'min:0'],
+            'billing_factor' => ['bail', 'nullable', 'numeric', 'decimal:0,2', 'between:0,999999.99'],
             'is_active' => ['bail', 'required', 'boolean'],
         ];
     }

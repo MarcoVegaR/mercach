@@ -20,6 +20,7 @@ interface Props {
         trade_category_id: string;
         signature_date: string;
         start_date: string;
+        term_years?: string;
         issuance_token: string;
         preview_hash: string;
     };

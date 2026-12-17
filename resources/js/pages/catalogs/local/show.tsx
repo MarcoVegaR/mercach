@@ -13,6 +13,7 @@ import React from 'react';
 
 interface Item {
     id: number | string;
+    billing_factor?: string | null;
     // Dynamic shape depends on module
     [key: string]: unknown;
 }
@@ -163,6 +164,14 @@ export default function ShowPage() {
                                         <div>
                                             <dt className="text-muted-foreground text-sm font-medium">Área (m²)</dt>
                                             <dd className="mt-1 text-sm">{String((item as any).area_m2 ?? '—')}</dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-muted-foreground text-sm font-medium">Factor de cobro (USD/mes)</dt>
+                                            <dd className="mt-1 text-sm tabular-nums">
+                                                {item.billing_factor == null
+                                                    ? 'Sin definir'
+                                                    : Number(item.billing_factor).toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                                            </dd>
                                         </div>
                                         <div>
                                             <dt className="text-muted-foreground text-sm font-medium">Estado</dt>

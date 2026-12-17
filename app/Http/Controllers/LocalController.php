@@ -160,6 +160,7 @@ class LocalController extends BaseIndexController
      *   local_status_id: null|int,
      *   local_location_id: null|int,
      *   area_m2: null|float|string,
+     *   billing_factor: null|string,
      *   is_active: null|bool
      * }
      */
@@ -173,6 +174,7 @@ class LocalController extends BaseIndexController
             'local_status_id' => null,
             'local_location_id' => null,
             'area_m2' => null,
+            'billing_factor' => null,
             'is_active' => null,
         ];
     }
