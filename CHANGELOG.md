@@ -1,3 +1,9 @@
+# [1.42.0](https://github.com/MarcoVegaR/mercach/compare/v1.41.0...v1.42.0) (2026-12-17)
+
+### Features
+
+- actualizar plazos y cobros y optimizar validaciones bancarias ([b6614f8](https://github.com/MarcoVegaR/mercach/commit/b6614f832d4f23d6b7c69d6f3a963ec36eb31817))
+
 # [1.41.0](https://github.com/MarcoVegaR/mercach/compare/v1.40.3...v1.41.0) (2026-12-03)
 
 ### Features
